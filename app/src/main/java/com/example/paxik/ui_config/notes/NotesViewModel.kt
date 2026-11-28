@@ -5,6 +5,7 @@ import android.content.Context
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.paxik.data.AppDatabase
+import com.example.paxik.data.DEFAULT_SPACE_EMOJI
 import com.example.paxik.data.Folder
 import com.example.paxik.data.NodeType
 import com.example.paxik.data.Note
@@ -16,6 +17,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 data class FolderOption(val id: Long?, val name: String, val parents: String)
 
@@ -25,6 +28,7 @@ class NotesViewModel(app: Application) : AndroidViewModel(app) {
     private val folderDao = db.folderDao()
     private val spaceDao = db.spaceDao()
     private val linkDao = db.linkDao()
+    private val spaceDeletionMutex = Mutex()
     private val prefs = app.getSharedPreferences("pax", Context.MODE_PRIVATE)
     private val started = SharingStarted.WhileSubscribed(5000)
 
@@ -164,12 +168,19 @@ class NotesViewModel(app: Application) : AndroidViewModel(app) {
         prefs.edit().putLong("space_id", id).apply()
     }
 
-    fun addSpace(name: String) {
-        if (name.isBlank()) return
+    fun addSpace(name: String, emoji: String = DEFAULT_SPACE_EMOJI) {
+        val cleanName = name.trim()
+        if (cleanName.isBlank()) return
+        val cleanEmoji = normalizedSpaceEmoji(emoji)
         viewModelScope.launch {
-            val id = spaceDao.insert(Space(name = name.trim()))
+            val id = spaceDao.insert(Space(name = cleanName, emoji = cleanEmoji))
             selectSpace(id)
         }
+    }
+
+    fun updateSpaceEmoji(id: Long, emoji: String) {
+        val cleanEmoji = normalizedSpaceEmoji(emoji)
+        viewModelScope.launch { spaceDao.updateEmoji(id, cleanEmoji) }
     }
 
     fun renameSpace(id: Long, name: String) {
@@ -178,14 +189,40 @@ class NotesViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun deleteSpace(id: Long) {
-        val list = spaces.value
-        if (list.size <= 1) return
-        if (activeSpaceId.value == id) {
-            selectSpace(list.first { it.id != id }.id)
-        }
+        deleteSpaces(setOf(id))
+    }
+
+    fun deleteSpaces(ids: Set<Long>) {
+        if (ids.isEmpty()) return
+
         viewModelScope.launch {
-            spaceDao.deleteWithContent(id)
-            linkDao.deleteOrphans()
+            spaceDeletionMutex.withLock {
+                // Read from Room inside the serialized operation to avoid stale StateFlow
+                // snapshots when two delete requests happen close together.
+                val currentSpaces = spaceDao.getAllOnce()
+                if (currentSpaces.size <= 1) return@withLock
+
+                val idsToDelete = currentSpaces
+                    .filter { it.id in ids }
+                    .map { it.id }
+
+                // At least one space must remain so the app always has an active scope.
+                if (idsToDelete.isEmpty() || idsToDelete.size >= currentSpaces.size) {
+                    return@withLock
+                }
+
+                val currentActiveId = currentSpaces
+                    .firstOrNull { it.id == savedSpaceId.value }
+                    ?.id ?: currentSpaces.first().id
+
+                if (currentActiveId in idsToDelete) {
+                    val fallbackSpaceId = currentSpaces.first { it.id !in idsToDelete }.id
+                    selectSpace(fallbackSpaceId)
+                }
+
+                spaceDao.deleteWithContent(idsToDelete)
+                linkDao.deleteOrphans()
+            }
         }
     }
 

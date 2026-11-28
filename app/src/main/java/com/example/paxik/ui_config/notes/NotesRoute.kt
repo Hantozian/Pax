@@ -4,6 +4,7 @@ import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -39,7 +40,16 @@ fun NotesRoute(
     var spaceForActions by remember { mutableStateOf<Space?>(null) }
     var spaceForLinks by remember { mutableStateOf<Space?>(null) }
     var spaceToRename by remember { mutableStateOf<Space?>(null) }
+    var spaceToChangeEmoji by remember { mutableStateOf<Space?>(null) }
     var spaceToDelete by remember { mutableStateOf<Space?>(null) }
+    var selectedSpaceIds by remember { mutableStateOf<Set<Long>>(emptySet()) }
+    var showDeleteSelectedSpaces by remember { mutableStateOf(false) }
+
+    // Keep the temporary selection valid if spaces are removed by another action.
+    LaunchedEffect(spaces) {
+        val existingIds = spaces.mapTo(mutableSetOf()) { it.id }
+        selectedSpaceIds = selectedSpaceIds.intersect(existingIds)
+    }
 
     ModalNavigationDrawer(
         drawerState = drawerState,
@@ -47,12 +57,27 @@ fun NotesRoute(
             SpacesDrawerContent(
                 spaces = spaces,
                 activeSpaceId = activeSpaceId,
+                selectedSpaceIds = selectedSpaceIds,
                 onSelect = { id ->
                     viewModel.selectSpace(id)
+                    selectedSpaceIds = emptySet()
                     scope.launch { drawerState.close() }
                 },
-                onCreate = { showNewSpace = true },
-                onLongClick = { space -> spaceForActions = space }
+                onCreate = {
+                    selectedSpaceIds = emptySet()
+                    showNewSpace = true
+                },
+                onStartSelection = { id -> selectedSpaceIds = setOf(id) },
+                onToggleSelection = { id ->
+                    selectedSpaceIds = if (id in selectedSpaceIds) {
+                        selectedSpaceIds - id
+                    } else {
+                        selectedSpaceIds + id
+                    }
+                },
+                onCancelSelection = { selectedSpaceIds = emptySet() },
+                onDeleteSelected = { showDeleteSelectedSpaces = true },
+                onActions = { space -> spaceForActions = space }
             )
         }
     ) {
@@ -65,6 +90,9 @@ fun NotesRoute(
             currentFolderId = currentFolderId,
             selectedNoteIds = selectedNotes,
             selectedFolderIds = selectedFolders,
+            spaces = spaces,
+            activeSpaceId = activeSpaceId,
+            onSelectSpace = viewModel::selectSpace,
             onOpenMenu = { scope.launch { drawerState.open() } },
             onOpenGraph = onOpenGraph,
             onOpenFolder = viewModel::openFolder,
@@ -82,11 +110,9 @@ fun NotesRoute(
     }
 
     if (showNewSpace) {
-        NameSheet(
-            title = "Новое пространство",
-            confirmText = "Создать",
-            onConfirm = { name ->
-                viewModel.addSpace(name)
+        NewSpaceSheet(
+            onConfirm = { name, emoji ->
+                viewModel.addSpace(name, emoji)
                 scope.launch { drawerState.close() }
             },
             onDismiss = { showNewSpace = false }
@@ -99,6 +125,7 @@ fun NotesRoute(
             canDelete = spaces.size > 1,
             onLinks = { spaceForLinks = space },
             onRename = { spaceToRename = space },
+            onChangeEmoji = { spaceToChangeEmoji = space },
             onDelete = { spaceToDelete = space },
             onDismiss = { spaceForActions = null }
         )
@@ -125,6 +152,15 @@ fun NotesRoute(
         )
     }
 
+    spaceToChangeEmoji?.let { space ->
+        SpaceEmojiSheet(
+            spaceName = space.name,
+            initialEmoji = space.emoji,
+            onConfirm = { emoji -> viewModel.updateSpaceEmoji(space.id, emoji) },
+            onDismiss = { spaceToChangeEmoji = null }
+        )
+    }
+
     spaceToDelete?.let { space ->
         ConfirmDeleteDialog(
             title = "Удалить пространство?",
@@ -134,6 +170,20 @@ fun NotesRoute(
                 spaceToDelete = null
             },
             onDismiss = { spaceToDelete = null }
+        )
+    }
+
+    if (showDeleteSelectedSpaces) {
+        val selectedSpaces = spaces.filter { it.id in selectedSpaceIds }
+        ConfirmDeleteDialog(
+            title = "Удалить пространства?",
+            message = "Выбрано пространств: ${selectedSpaces.size}. Все выбранные пространства будут удалены вместе со своими папками и заметками. Это действие нельзя отменить.",
+            onConfirm = {
+                viewModel.deleteSpaces(selectedSpaces.mapTo(mutableSetOf()) { it.id })
+                selectedSpaceIds = emptySet()
+                showDeleteSelectedSpaces = false
+            },
+            onDismiss = { showDeleteSelectedSpaces = false }
         )
     }
 }

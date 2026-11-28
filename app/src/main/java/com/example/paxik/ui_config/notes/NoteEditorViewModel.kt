@@ -16,6 +16,8 @@ import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
 
+enum class MarkdownListKind { BULLET, NUMBERED, TASK }
+
 @OptIn(FlowPreview::class)
 class NoteEditorViewModel(
     app: Application,
@@ -65,7 +67,8 @@ class NoteEditorViewModel(
     fun onBodyChange(value: TextFieldValue) {
         val old = body
         if (value.text == old.text) {
-            if (value.selection != old.selection) pending = emptyMap()
+            // Moving the caret must not switch off a formatting mode. The user
+            // controls the mode explicitly with the toolbar button.
             body = value
             return
         }
@@ -79,10 +82,23 @@ class NoteEditorViewModel(
         val text = body.text
         if (text.isEmpty()) return
         val ls = RichText.lineStart(text, offset)
-        val prefix = RichText.prefixAt(text, ls)
-        if ((prefix == UNCHECKED || prefix == CHECKED) && offset <= ls + 1) {
-            val glyph = if (prefix == UNCHECKED) "☑" else "☐"
-            applyEdit(ls, 1, glyph, body.selection, null, inherit = false)
+        val lineEnd = RichText.lineEnd(text, ls)
+        val line = text.substring(ls, lineEnd)
+        val taskPrefix = when {
+            line.startsWith("- [ ] ") -> "- [ ] "
+            line.startsWith("- [x] ", ignoreCase = true) -> "- [x] "
+            line.startsWith("☐ ") -> "☐ "
+            line.startsWith("☑ ") -> "☑ "
+            else -> null
+        }
+        if (taskPrefix != null && offset <= ls + taskPrefix.length) {
+            val replacement = when (taskPrefix) {
+                "- [ ] " -> "- [x] "
+                "- [x] " -> "- [ ] "
+                "☐ " -> "☑ "
+                else -> "☐ "
+            }
+            applyEdit(ls, taskPrefix.length, replacement, body.selection, null, inherit = false)
         }
     }
 
@@ -117,6 +133,7 @@ class NoteEditorViewModel(
             } else {
                 RichText.add(spans, fmt, sel.min, sel.max, body.text)
             }
+            pending = pending - fmt
         }
     }
 
@@ -146,6 +163,101 @@ class NoteEditorViewModel(
 
     fun toggleCheckbox() = toggleLinePrefix(setOf(UNCHECKED, CHECKED), UNCHECKED)
 
+    /**
+     * Kept under the old method name for the toolbar API. Inline formatting is
+     * stored as spans, not literal Markdown delimiters, so toggling a mode never
+     * rewrites the text that has already been entered.
+     */
+    fun isMarkdownInlineActive(marker: String): Boolean {
+        val fmt = markdownFormat(marker) ?: return false
+        return isActive(fmt)
+    }
+
+    fun toggleMarkdownInline(marker: String) {
+        val fmt = markdownFormat(marker) ?: return
+        toggleInline(fmt)
+    }
+
+    private fun markdownFormat(marker: String): Fmt? = when (marker) {
+        "**" -> Fmt.BOLD
+        "*" -> Fmt.ITALIC
+        "~~" -> Fmt.STRIKE
+        else -> null
+    }
+
+    fun isMarkdownHeadingActive(level: Int): Boolean {
+        val marker = "#".repeat(level) + " "
+        val start = RichText.lineStart(body.text, body.selection.min)
+        return body.text.startsWith(marker, start)
+    }
+
+    fun isMarkdownListActive(kind: MarkdownListKind): Boolean {
+        val start = RichText.lineStart(body.text, body.selection.min)
+        val line = body.text.substring(start, RichText.lineEnd(body.text, start))
+        return when (kind) {
+            MarkdownListKind.BULLET -> line.startsWith("- ")
+            MarkdownListKind.NUMBERED -> Regex("^\\d+\\. ").containsMatchIn(line)
+            MarkdownListKind.TASK -> line.startsWith("- [ ] ") || line.startsWith("- [x] ", true)
+        }
+    }
+
+    fun toggleMarkdownHeading(level: Int) {
+        val marker = "#".repeat(level) + " "
+        val starts = selectedLineStarts()
+        var selectionStart = body.selection.start
+        var selectionEnd = body.selection.end
+        for (lineStart in starts.asReversed()) {
+            val lineEnd = RichText.lineEnd(body.text, lineStart)
+            val line = body.text.substring(lineStart, lineEnd)
+            val existing = Regex("^#{1,3} ").find(line)?.value
+            val replacement = if (existing == marker) "" else marker
+            if (existing == replacement) continue
+            val remove = existing?.length ?: 0
+            val delta = replacement.length - remove
+            applyEdit(lineStart, remove, replacement, TextRange(selectionStart, selectionEnd), null, inherit = false)
+            selectionStart = shiftOffset(selectionStart, lineStart, delta)
+            selectionEnd = shiftOffset(selectionEnd, lineStart, delta)
+        }
+        body = body.copy(selection = TextRange(selectionStart, selectionEnd))
+        pending = emptyMap()
+    }
+
+    fun toggleMarkdownList(kind: MarkdownListKind) {
+        val text = body.text
+        val starts = selectedLineStarts()
+        fun currentPrefix(line: String): String? = when (kind) {
+            MarkdownListKind.BULLET -> if (line.startsWith("- ")) "- " else null
+            MarkdownListKind.NUMBERED -> Regex("^\\d+\\. ").find(line)?.value
+            MarkdownListKind.TASK -> listOf("- [ ] ", "- [x] ", "- [X] ").firstOrNull { line.startsWith(it) }
+        }
+        val allHave = starts.all { currentPrefix(text.substring(it, RichText.lineEnd(text, it))) != null }
+        var selectionStart = body.selection.start
+        var selectionEnd = body.selection.end
+        for ((index, lineStart) in starts.withIndex().reversed()) {
+            val lineEnd = RichText.lineEnd(body.text, lineStart)
+            val line = body.text.substring(lineStart, lineEnd)
+            val existing = currentPrefix(line)
+            val target = when (kind) {
+                MarkdownListKind.BULLET -> "- "
+                MarkdownListKind.NUMBERED -> "${index + 1}. "
+                MarkdownListKind.TASK -> "- [ ] "
+            }
+            val replacement = when {
+                allHave -> ""
+                existing != null -> existing
+                else -> target
+            }
+            if (existing == replacement) continue
+            val removed = existing?.length ?: 0
+            val delta = replacement.length - removed
+            applyEdit(lineStart, removed, replacement, TextRange(selectionStart, selectionEnd), null, inherit = false)
+            selectionStart = shiftOffset(selectionStart, lineStart, delta)
+            selectionEnd = shiftOffset(selectionEnd, lineStart, delta)
+        }
+        body = body.copy(selection = TextRange(selectionStart, selectionEnd))
+        pending = emptyMap()
+    }
+
     fun close(onDone: () -> Unit) {
         if (closing) return
         closing = true
@@ -170,14 +282,29 @@ class NoteEditorViewModel(
 
     private fun continueList(text: String, p: Int): Boolean {
         val ls = RichText.lineStart(text, p)
-        val prefix = RichText.prefixAt(text, ls) ?: return false
+        val legacy = RichText.prefixAt(text, ls)
+        val lineEnd = RichText.lineEnd(text, ls)
+        val line = text.substring(ls, lineEnd)
+        val prefix = legacy ?: when {
+            line.startsWith("- [ ] ") -> "- [ ] "
+            line.startsWith("- [x] ", ignoreCase = true) -> "- [x] "
+            line.startsWith("- ") -> "- "
+            line.matches(Regex("^\\d+\\. .*")) -> line.takeWhile { it != ' ' } + " "
+            else -> return false
+        }
         if (p < ls + prefix.length) return false
-        val le = RichText.lineEnd(text, ls)
-        if (le == ls + prefix.length && p == le) {
+        if (lineEnd == ls + prefix.length && p == lineEnd) {
             applyEdit(ls, prefix.length, "", TextRange(ls), null, inherit = false)
             return true
         }
-        val next = if (prefix == BULLET) BULLET else UNCHECKED
+        val next = when {
+            prefix == BULLET -> BULLET
+            prefix == UNCHECKED || prefix == CHECKED -> UNCHECKED
+            prefix == "- [ ] " || prefix == "- [x] " -> "- [ ] "
+            prefix == "- " -> "- "
+            prefix.matches(Regex("\\d+\\. ")) -> "${(prefix.substringBefore('.').toIntOrNull() ?: 0) + 1}. "
+            else -> return false
+        }
         val insert = "\n" + next
         applyEdit(p, 0, insert, TextRange(p + insert.length), null, inherit = true)
         return true
@@ -211,7 +338,6 @@ class NoteEditorViewModel(
             }
         }
         spans = RichText.normalize(updated, newText)
-        pending = emptyMap()
         body = TextFieldValue(newText, selection, composition)
     }
 

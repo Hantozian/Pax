@@ -1,5 +1,6 @@
 package com.example.paxik.ui_config.notes
 
+import com.example.paxik.data.DEFAULT_SPACE_EMOJI
 import com.example.paxik.data.Folder
 import com.example.paxik.data.Link
 import com.example.paxik.data.NoteBrief
@@ -38,9 +39,10 @@ data class GraphNode(
     val title: String,
     val spaceId: Long,
     val spaceName: String,
-    val parent: NodeRef?
+    val parent: NodeRef?,
+    val glyph: String = ref.type.glyph
 ) {
-    val displayTitle: String get() = "${ref.type.glyph} $title"
+    val displayTitle: String get() = "$glyph $title"
 
     val subtitle: String
         get() = if (ref.type == NodeType.SPACE) ref.type.label else "${ref.type.label} · $spaceName"
@@ -86,8 +88,17 @@ data class GraphData(
         ): GraphData {
             val spaceNames = spaces.associate { it.id to it.name }
             val nodes = ArrayList<GraphNode>()
-            spaces.forEach {
-                nodes.add(GraphNode(NodeRef(NodeType.SPACE, it.id), it.name, it.id, it.name, null))
+            spaces.forEach { space ->
+                nodes.add(
+                    GraphNode(
+                        ref = NodeRef(NodeType.SPACE, space.id),
+                        title = space.name,
+                        spaceId = space.id,
+                        spaceName = space.name,
+                        parent = null,
+                        glyph = space.emoji.ifBlank { DEFAULT_SPACE_EMOJI }
+                    )
+                )
             }
             folders.forEach {
                 nodes.add(

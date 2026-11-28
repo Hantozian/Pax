@@ -3,8 +3,18 @@ package com.example.paxik
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.collectAsState
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.runtime.getValue
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavType
@@ -39,7 +49,42 @@ class MainActivity : ComponentActivity() {
                     }
                 }
 
-                NavHost(navController = navController, startDestination = "notes") {
+                NavHost(
+                    modifier = Modifier.fillMaxSize().background(Color(0xFF090A0B)),
+                    navController = navController,
+                    startDestination = "notes",
+                    // A restrained cross-dissolve: both destinations stay visible
+                    // during the transition, so the dark window background never
+                    // flashes through between two screens.
+                    enterTransition = {
+                        fadeIn(tween(300, easing = FastOutSlowInEasing)) +
+                            scaleIn(
+                                initialScale = 0.985f,
+                                animationSpec = tween(340, easing = FastOutSlowInEasing)
+                            )
+                    },
+                    exitTransition = {
+                        fadeOut(tween(260, easing = FastOutSlowInEasing)) +
+                            scaleOut(
+                                targetScale = 1.012f,
+                                animationSpec = tween(300, easing = FastOutSlowInEasing)
+                            )
+                    },
+                    popEnterTransition = {
+                        fadeIn(tween(300, easing = FastOutSlowInEasing)) +
+                            scaleIn(
+                                initialScale = 0.985f,
+                                animationSpec = tween(340, easing = FastOutSlowInEasing)
+                            )
+                    },
+                    popExitTransition = {
+                        fadeOut(tween(260, easing = FastOutSlowInEasing)) +
+                            scaleOut(
+                                targetScale = 1.012f,
+                                animationSpec = tween(300, easing = FastOutSlowInEasing)
+                            )
+                    }
+                ) {
                     composable("notes") {
                         NotesRoute(
                             viewModel = viewModel,

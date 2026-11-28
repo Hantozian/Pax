@@ -1,6 +1,12 @@
 package com.example.paxik.ui_config.notes
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -34,6 +40,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -84,13 +91,12 @@ fun NoteEditorScreen(
     val doneColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.45f)
     val spans = viewModel.spans
     val transformation = remember(spans, doneColor) {
-        object : VisualTransformation {
-            override fun filter(text: AnnotatedString): TransformedText =
-                TransformedText(
-                    RichText.buildStyled(text.text, spans, doneColor),
-                    OffsetMapping.Identity
-                )
-        }
+        MarkdownVisualTransformation(spans = spans, doneColor = doneColor)
+    }
+    // TextLayoutResult reports positions in the visually rendered string; convert them
+    // back to the Markdown source before handling taps (e.g. task checkbox toggles).
+    val bodyOffsetMapping = remember(transformation, viewModel.body.text) {
+        transformation.filter(AnnotatedString(viewModel.body.text)).offsetMapping
     }
 
     BackHandler { viewModel.close(onClose) }
@@ -104,9 +110,12 @@ fun NoteEditorScreen(
     }
 
     Scaffold(
+        containerColor = androidx.compose.ui.graphics.Color(0xFF090A0B),
         topBar = {
             TopAppBar(
-                title = {},
+                title = {
+                    Text("Заметка", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                },
                 navigationIcon = {
                     IconButton(onClick = { viewModel.close(onClose) }) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Назад")
@@ -118,9 +127,15 @@ fun NoteEditorScreen(
                         onOpenNode = onOpenNode
                     )
                     IconButton(onClick = { showDeleteDialog = true }) {
-                        Icon(Icons.Default.Delete, contentDescription = "Удалить")
+                        Icon(Icons.Default.Delete, contentDescription = "Удалить", tint = androidx.compose.ui.graphics.Color(0xFFB9BEC4))
                     }
-                }
+                },
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = androidx.compose.ui.graphics.Color(0xFF090A0B),
+                    titleContentColor = androidx.compose.ui.graphics.Color(0xFFE8E9EA),
+                    navigationIconContentColor = androidx.compose.ui.graphics.Color(0xFFD7D9DB),
+                    actionIconContentColor = androidx.compose.ui.graphics.Color(0xFFD7D9DB)
+                )
             )
         }
     ) { padding ->
@@ -136,7 +151,7 @@ fun NoteEditorScreen(
                         .weight(1f)
                         .fillMaxWidth()
                         .verticalScroll(rememberScrollState())
-                        .padding(horizontal = 20.dp)
+                        .padding(horizontal = 22.dp)
                 ) {
                     EditorField(
                         value = viewModel.title,
@@ -181,8 +196,9 @@ fun NoteEditorScreen(
                                     ) {
                                         val result = layout
                                         if (result != null) {
-                                            val offset = result.getOffsetForPosition(up.position)
-                                            viewModel.onBodyTap(offset)
+                                            val visualOffset = result.getOffsetForPosition(up.position)
+                                            val sourceOffset = bodyOffsetMapping.transformedToOriginal(visualOffset)
+                                            viewModel.onBodyTap(sourceOffset)
                                         }
                                     }
                                 }
@@ -201,7 +217,15 @@ fun NoteEditorScreen(
                         }
                     )
                 }
-                if (bodyFocused) {
+                AnimatedVisibility(
+                    visible = bodyFocused,
+                    enter = fadeIn(tween(160)) + slideInVertically(
+                        initialOffsetY = { it / 5 }, animationSpec = tween(200)
+                    ),
+                    exit = fadeOut(tween(120)) + slideOutVertically(
+                        targetOffsetY = { it / 6 }, animationSpec = tween(160)
+                    )
+                ) {
                     FormattingToolbar(viewModel)
                 }
             }
@@ -226,9 +250,9 @@ private fun FormattingToolbar(viewModel: NoteEditorViewModel) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .background(MaterialTheme.colorScheme.surfaceContainer)
+            .background(androidx.compose.ui.graphics.Color(0xFF17191B))
             .horizontalScroll(rememberScrollState())
-            .padding(horizontal = 8.dp, vertical = 4.dp),
+            .padding(horizontal = 10.dp, vertical = 9.dp),
         horizontalArrangement = Arrangement.spacedBy(4.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -236,12 +260,12 @@ private fun FormattingToolbar(viewModel: NoteEditorViewModel) {
             label = "B",
             active = viewModel.isActive(Fmt.BOLD),
             fontWeight = FontWeight.Bold
-        ) { viewModel.toggleInline(Fmt.BOLD) }
+        ) { viewModel.toggleMarkdownInline("**") }
         ToolbarButton(
             label = "I",
             active = viewModel.isActive(Fmt.ITALIC),
             fontStyle = FontStyle.Italic
-        ) { viewModel.toggleInline(Fmt.ITALIC) }
+        ) { viewModel.toggleMarkdownInline("*") }
         ToolbarButton(
             label = "U",
             active = viewModel.isActive(Fmt.UNDERLINE),
@@ -251,27 +275,36 @@ private fun FormattingToolbar(viewModel: NoteEditorViewModel) {
             label = "S",
             active = viewModel.isActive(Fmt.STRIKE),
             decoration = TextDecoration.LineThrough
-        ) { viewModel.toggleInline(Fmt.STRIKE) }
+        ) { viewModel.toggleMarkdownInline("~~") }
         Spacer(modifier = Modifier.width(8.dp))
         ToolbarButton(
             label = "H1",
-            active = viewModel.isActive(Fmt.H1),
+            active = viewModel.isMarkdownHeadingActive(1),
             fontWeight = FontWeight.Bold
-        ) { viewModel.toggleHeading(Fmt.H1) }
+        ) { viewModel.toggleMarkdownHeading(1) }
         ToolbarButton(
             label = "H2",
-            active = viewModel.isActive(Fmt.H2),
+            active = viewModel.isMarkdownHeadingActive(2),
             fontWeight = FontWeight.Bold
-        ) { viewModel.toggleHeading(Fmt.H2) }
+        ) { viewModel.toggleMarkdownHeading(2) }
+        ToolbarButton(
+            label = "H3",
+            active = viewModel.isMarkdownHeadingActive(3),
+            fontWeight = FontWeight.Bold
+        ) { viewModel.toggleMarkdownHeading(3) }
         Spacer(modifier = Modifier.width(8.dp))
         ToolbarButton(
             label = "•",
-            active = viewModel.isLineKind(setOf(BULLET))
-        ) { viewModel.toggleBullet() }
+            active = viewModel.isMarkdownListActive(MarkdownListKind.BULLET)
+        ) { viewModel.toggleMarkdownList(MarkdownListKind.BULLET) }
+        ToolbarButton(
+            label = "1.",
+            active = viewModel.isMarkdownListActive(MarkdownListKind.NUMBERED)
+        ) { viewModel.toggleMarkdownList(MarkdownListKind.NUMBERED) }
         ToolbarButton(
             label = "☐",
-            active = viewModel.isLineKind(setOf(UNCHECKED, CHECKED))
-        ) { viewModel.toggleCheckbox() }
+            active = viewModel.isMarkdownListActive(MarkdownListKind.TASK)
+        ) { viewModel.toggleMarkdownList(MarkdownListKind.TASK) }
     }
 }
 
@@ -287,7 +320,7 @@ private fun ToolbarButton(
     Box(
         modifier = Modifier
             .size(44.dp)
-            .clip(RoundedCornerShape(10.dp))
+            .clip(RoundedCornerShape(12.dp))
             .background(
                 if (active) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent
             )

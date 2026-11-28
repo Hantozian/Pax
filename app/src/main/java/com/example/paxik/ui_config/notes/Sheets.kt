@@ -44,7 +44,9 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import com.example.paxik.data.DEFAULT_SPACE_EMOJI
 import com.example.paxik.data.Space
 import kotlinx.coroutines.launch
 
@@ -114,6 +116,7 @@ fun SpaceActionsSheet(
     canDelete: Boolean,
     onLinks: () -> Unit,
     onRename: () -> Unit,
+    onChangeEmoji: () -> Unit,
     onDelete: () -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -121,6 +124,7 @@ fun SpaceActionsSheet(
         SheetTitle(space.name)
         SheetAction(text = "Связи", onClick = { close { onLinks() } })
         SheetAction(text = "Переименовать", onClick = { close { onRename() } })
+        SheetAction(text = "Изменить эмодзи", onClick = { close { onChangeEmoji() } })
         if (canDelete) {
             SheetAction(
                 text = "Удалить",
@@ -225,6 +229,130 @@ fun NameSheet(
             Text(confirmText)
         }
     }
+}
+
+@Composable
+fun NewSpaceSheet(
+    onConfirm: (name: String, emoji: String) -> Unit,
+    onDismiss: () -> Unit
+) {
+    AppBottomSheet(onDismiss) { close ->
+        var name by remember { mutableStateOf("") }
+        var emoji by remember { mutableStateOf(DEFAULT_SPACE_EMOJI) }
+        val focusRequester = remember { FocusRequester() }
+
+        LaunchedEffect(Unit) { focusRequester.requestFocus() }
+
+        SheetTitle("Новое пространство")
+        EmojiInputField(
+            value = emoji,
+            onValueChange = { emoji = firstEmojiGrapheme(it) },
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp)
+        )
+        TextField(
+            value = name,
+            onValueChange = { name = it },
+            singleLine = true,
+            placeholder = { Text("Название") },
+            keyboardOptions = KeyboardOptions(
+                capitalization = KeyboardCapitalization.Sentences,
+                imeAction = ImeAction.Done
+            ),
+            keyboardActions = KeyboardActions(
+                onDone = {
+                    if (name.isNotBlank()) {
+                        close { onConfirm(name.trim(), normalizedSpaceEmoji(emoji)) }
+                    }
+                }
+            ),
+            colors = transparentFieldColors(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp)
+                .focusRequester(focusRequester)
+        )
+        Text(
+            text = "Выберите эмодзи с клавиатуры",
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            style = MaterialTheme.typography.labelSmall,
+            modifier = Modifier.padding(start = 24.dp, top = 4.dp)
+        )
+        Button(
+            onClick = { close { onConfirm(name.trim(), normalizedSpaceEmoji(emoji)) } },
+            enabled = name.isNotBlank(),
+            modifier = Modifier
+                .align(Alignment.End)
+                .padding(horizontal = 24.dp, vertical = 8.dp)
+        ) {
+            Text("Создать")
+        }
+    }
+}
+
+@Composable
+fun SpaceEmojiSheet(
+    spaceName: String,
+    initialEmoji: String,
+    onConfirm: (String) -> Unit,
+    onDismiss: () -> Unit
+) {
+    AppBottomSheet(onDismiss) { close ->
+        var emoji by remember(initialEmoji) {
+            mutableStateOf(initialEmoji.ifBlank { DEFAULT_SPACE_EMOJI })
+        }
+
+        SheetTitle("Эмодзи пространства")
+        Text(
+            text = spaceName,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            style = MaterialTheme.typography.bodyMedium,
+            modifier = Modifier.padding(horizontal = 24.dp, vertical = 4.dp)
+        )
+        EmojiInputField(
+            value = emoji,
+            onValueChange = { emoji = firstEmojiGrapheme(it) },
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 24.dp)
+        )
+        Text(
+            text = "Выберите эмодзи с клавиатуры",
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            style = MaterialTheme.typography.labelSmall,
+            modifier = Modifier.padding(start = 24.dp, top = 4.dp)
+        )
+        Button(
+            onClick = { close { onConfirm(normalizedSpaceEmoji(emoji)) } },
+            modifier = Modifier
+                .align(Alignment.End)
+                .padding(horizontal = 24.dp, vertical = 8.dp)
+        ) {
+            Text("Сохранить")
+        }
+    }
+}
+
+@Composable
+private fun EmojiInputField(
+    value: String,
+    onValueChange: (String) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    TextField(
+        value = value,
+        onValueChange = onValueChange,
+        singleLine = true,
+        textStyle = MaterialTheme.typography.headlineSmall.copy(textAlign = TextAlign.Center),
+        placeholder = { Text(DEFAULT_SPACE_EMOJI) },
+        keyboardOptions = KeyboardOptions(
+            capitalization = KeyboardCapitalization.None,
+            imeAction = ImeAction.Next
+        ),
+        colors = transparentFieldColors(),
+        modifier = modifier
+    )
 }
 
 @Composable

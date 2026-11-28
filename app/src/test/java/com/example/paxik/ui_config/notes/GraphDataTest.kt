@@ -61,6 +61,18 @@ class GraphDataTest {
     }
 
     @Test
+    fun spaceNodeUsesCustomEmojiInDisplayTitle() {
+        val customGraph = GraphData.build(
+            spaces = listOf(Space(id = 7, name = "Идеи", emoji = "🚀")),
+            folders = emptyList(),
+            notes = emptyList(),
+            links = emptyList()
+        )
+
+        assertEquals("🚀 Идеи", customGraph.nodes.single().displayTitle)
+    }
+
+    @Test
     fun untitledNoteUsesFirstLineOfPreview() {
         val node = graph().byRef.getValue(ref(NodeType.NOTE, 101))
 
