@@ -1,42 +1,28 @@
-# Установка логотипа Pax
+# Логотип Pax
 
-В проекте логотип подключён непосредственно к launcher resources, а не просто хранится отдельной картинкой.
+Логотип уже подключён к ресурсам приложения. Используется Adaptive Icon для Android 8+ и bitmap-иконки для старых версий Android.
 
-## Проверка исходников
+## Что подключено
 
-В `app/src/main/AndroidManifest.xml` должны быть указаны:
+- `AndroidManifest.xml`: `android:icon="@mipmap/ic_launcher"` и `android:roundIcon="@mipmap/ic_launcher_round"`.
+- `mipmap-anydpi-v26/`: adaptive icon с прозрачным белым знаком, чёрным фоном и monochrome-слоем для тематических иконок Android.
+- `mipmap-*`: готовые чёрные bitmap-иконки для разных плотностей экрана.
 
-```xml
-android:icon="@mipmap/ic_launcher"
-android:roundIcon="@mipmap/ic_launcher_round"
-```
+## Установка
 
-Adaptive icons Android 8+ находятся в `app/src/main/res/mipmap-anydpi-v26/` и используют:
-- `@drawable/ic_launcher_background` — чёрный фон;
-- `@drawable/ic_launcher_foreground` — прозрачный белый знак;
-- `@drawable/ic_launcher_monochrome` — слой для themed icons.
+1. Открой в Android Studio корневую папку `Pax` — ту, где находится `settings.gradle.kts`.
+2. Выполни `Build > Clean Project`.
+3. Выполни `Build > Build Bundle(s) / APK(s) > Build APK(s)`.
+4. Удали старую установленную версию Pax с телефона.
+5. Установи новый `app/build/outputs/apk/debug/app-debug.apk`.
 
-Для Android 7.1 и старше подготовлены bitmap-иконки в пяти папках `mipmap-*`.
-
-## Как проверить после сборки
-
-1. В Android Studio открой именно корневую папку `Pax` (там, где `settings.gradle.kts`).
-2. Убедись, что в Project view выбран именно этот проект и активен модуль `app`.
-3. Выполни `Build > Clean Project`, затем `Build > Assemble Project` или `Build > Build APK(s)`.
-4. Удали прежнюю версию Pax с телефона. Это важно: лаунчеры часто кэшируют старые иконки.
-5. Установи именно свежий `app/build/outputs/apk/debug/app-debug.apk` из открытого проекта.
-6. Если у приложения несколько копий/профилей, удали старую копию и установи APK в тот же профиль.
-
-## Самый надёжный способ проверить установленный пакет
-
-В терминале Android Studio с подключённым телефоном:
+Если используешь терминал из корня проекта:
 
 ```bash
+./gradlew --stop
+./gradlew clean :app:assembleDebug
 adb uninstall com.example.paxik
-./gradlew :app:assembleDebug
 adb install app/build/outputs/apk/debug/app-debug.apk
 ```
 
-На Windows PowerShell последняя команда такая же, а Gradle запускай через `gradlew.bat`.
-
-Важно: один только `Pax_logo_preview.png` не управляет иконкой приложения. Её определяют ресурсы `mipmap` и значения `android:icon`/`android:roundIcon` в manifest.
+Скрипт `./install_logo.sh .` теперь безопасно проверяет и исправляет ссылки на launcher resources. Он не копирует папку `res` саму в себя.
