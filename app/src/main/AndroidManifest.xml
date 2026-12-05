@@ -29,7 +29,10 @@
 
         <activity
             android:name=".MainActivity"
+<<<<<<< HEAD
             android:icon="@mipmap/ic_launcher"
+=======
+>>>>>>> a70f730e92d72a2a3990ab9e5384681860b5c9c5
             android:exported="true"
             android:launchMode="singleTop"
             android:windowSoftInputMode="adjustResize">

@@ -1,3 +1,7 @@
 <resources>
+<<<<<<< HEAD
     <string name="app_name">Pax</string>
+=======
+    <string name="app_name">paxik</string>
+>>>>>>> a70f730e92d72a2a3990ab9e5384681860b5c9c5
 </resources>

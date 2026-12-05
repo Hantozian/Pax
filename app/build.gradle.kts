@@ -14,8 +14,13 @@ android {
         applicationId = "com.example.paxik"
         minSdk = 24
         targetSdk = 37
+<<<<<<< HEAD
         versionCode = 3
         versionName = "1.0.2"
+=======
+        versionCode = 1
+        versionName = "1.0"
+>>>>>>> a70f730e92d72a2a3990ab9e5384681860b5c9c5
     }
 
     buildTypes {
