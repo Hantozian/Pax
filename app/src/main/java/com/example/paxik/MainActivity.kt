@@ -79,7 +79,9 @@ class MainActivity : ComponentActivity() {
                     navController = navController,
                     startDestination = startDestination,
                     // A restrained cross-dissolve: both destinations stay visible
-                    // during the transition, so the dark window background never
+			//
+//                    
+// during the transition, so the dark window background never
                     // flashes through between two screens.
                     enterTransition = {
                         fadeIn(tween(300, easing = FastOutSlowInEasing)) +
