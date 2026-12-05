@@ -8,8 +8,8 @@ import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 
 @Database(
-    entities = [Note::class, Folder::class, Space::class, Link::class],
-    version = 7,
+    entities = [Note::class, Folder::class, Space::class, Link::class, TodoTask::class],
+    version = 8,
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -17,6 +17,7 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun folderDao(): FolderDao
     abstract fun spaceDao(): SpaceDao
     abstract fun linkDao(): LinkDao
+    abstract fun todoDao(): TodoDao
 
     companion object {
         @Volatile
@@ -99,6 +100,30 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        private val MIGRATION_7_8 = object : Migration(7, 8) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `todo_tasks` (" +
+                            "`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                            "`title` TEXT NOT NULL, " +
+                            "`description` TEXT NOT NULL, " +
+                            "`spaceId` INTEGER NOT NULL, " +
+                            "`createdAt` INTEGER NOT NULL, " +
+                            "`dueAt` INTEGER, " +
+                            "`isCompleted` INTEGER NOT NULL, " +
+                            "`reminderEnabled` INTEGER NOT NULL)"
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_todo_tasks_spaceId` " +
+                            "ON `todo_tasks` (`spaceId`)"
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_todo_tasks_isCompleted` " +
+                            "ON `todo_tasks` (`isCompleted`)"
+                )
+            }
+        }
+
         private val seedCallback = object : RoomDatabase.Callback() {
             override fun onCreate(db: SupportSQLiteDatabase) {
                 db.execSQL(
@@ -120,7 +145,8 @@ abstract class AppDatabase : RoomDatabase() {
                         MIGRATION_3_4,
                         MIGRATION_4_5,
                         MIGRATION_5_6,
-                        MIGRATION_6_7
+                        MIGRATION_6_7,
+                        MIGRATION_7_8
                     )
                     .addCallback(seedCallback)
                     .build()

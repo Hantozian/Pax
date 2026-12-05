@@ -9,6 +9,8 @@ import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
@@ -25,6 +27,7 @@ import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Link
 import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -55,9 +58,15 @@ fun NotesScreen(
     selectedFolderIds: Set<Long>,
     spaces: List<Space>,
     activeSpaceId: Long,
+    selectedSpaceIds: Set<Long>,
     onSelectSpace: (Long) -> Unit,
+    onStartSpaceSelection: (Long) -> Unit,
+    onToggleSpaceSelection: (Long) -> Unit,
+    onCancelSpaceSelection: () -> Unit,
+    onDeleteSelectedSpaces: () -> Unit,
     onOpenMenu: () -> Unit,
     onOpenGraph: () -> Unit,
+    onOpenTodo: () -> Unit,
     onOpenFolder: (Long?) -> Unit,
     onCreateNote: () -> Unit,
     onOpenNote: (Long) -> Unit,
@@ -86,6 +95,7 @@ fun NotesScreen(
     }
     BackHandler(enabled = currentFolderId != null) { onOpenFolder(path.dropLast(1).lastOrNull()?.id) }
     BackHandler(enabled = selecting) { onClearSelection() }
+    BackHandler(enabled = selectedSpaceIds.isNotEmpty()) { onCancelSpaceSelection() }
 
     Scaffold(
         containerColor = Color(0xFF090A0B),
@@ -143,14 +153,6 @@ fun NotesScreen(
                                 fontWeight = FontWeight.ExtraBold,
                                 fontFamily = androidx.compose.ui.text.font.FontFamily.SansSerif
                             )
-                            Text(
-                                "PERSONAL KNOWLEDGE",
-                                color = Color(0xFF777D83),
-                                fontSize = 8.sp,
-                                lineHeight = 11.sp,
-                                letterSpacing = 1.55.sp,
-                                fontWeight = FontWeight.Medium
-                            )
                         }
                         RoundAction(Icons.Outlined.AccountTree, "Граф", onClick = onOpenGraph)
                         Box {
@@ -163,25 +165,79 @@ fun NotesScreen(
                     }
                 }
                 item {
-                    SectionTitle("Пространства", null)
-                    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(top = 12.dp, bottom = 27.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    SectionTitle("Пространства", if (selectedSpaceIds.isEmpty()) "Удерживайте для выбора" else null)
+                    val selectedSpaceCount = spaces.count { it.id in selectedSpaceIds }
+                    val canDeleteSelectedSpaces = selectedSpaceCount in 1 until spaces.size
+                    if (selectedSpaceCount > 0) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(top = 7.dp, bottom = 2.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "Выбрано: $selectedSpaceCount",
+                                color = Color(0xFFBFC2C5),
+                                style = MaterialTheme.typography.labelLarge,
+                                modifier = Modifier.weight(1f)
+                            )
+                            TextButton(onClick = onCancelSpaceSelection) {
+                                Text("Отмена")
+                            }
+                            IconButton(
+                                onClick = onDeleteSelectedSpaces,
+                                enabled = canDeleteSelectedSpaces
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Delete,
+                                    contentDescription = "Удалить выбранные пространства",
+                                    tint = if (canDeleteSelectedSpaces) Color(0xFFE58B8B) else Color(0xFF77797C)
+                                )
+                            }
+                        }
+                        if (!canDeleteSelectedSpaces) {
+                            Text(
+                                text = "Оставьте хотя бы одно пространство",
+                                color = Color(0xFFE58B8B),
+                                style = MaterialTheme.typography.labelSmall,
+                                modifier = Modifier.padding(bottom = 4.dp)
+                            )
+                        }
+                    }
+                    Row(
+                        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(top = 12.dp, bottom = 27.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
                         spaces.forEach { space ->
+                            val markedForDeletion = space.id in selectedSpaceIds
                             SpaceTile(
                                 name = space.name,
                                 emoji = space.emoji.ifBlank { DEFAULT_SPACE_EMOJI },
                                 count = if (space.id == activeSpaceId) notes.size else 0,
                                 selected = space.id == activeSpaceId,
-                                onClick = { onSelectSpace(space.id) }
+                                selectedForDeletion = markedForDeletion,
+                                onClick = {
+                                    if (selectedSpaceIds.isNotEmpty()) {
+                                        onToggleSpaceSelection(space.id)
+                                    } else {
+                                        onSelectSpace(space.id)
+                                    }
+                                },
+                                onLongClick = {
+                                    if (selectedSpaceIds.isNotEmpty()) {
+                                        onToggleSpaceSelection(space.id)
+                                    } else {
+                                        onStartSpaceSelection(space.id)
+                                    }
+                                }
                             )
                         }
                     }
                 }
                 item {
-                    SectionTitle("Быстрый доступ", "Все  ›")
+                    SectionTitle("Быстрый доступ", null)
                     Row(Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 27.dp), horizontalArrangement = Arrangement.spacedBy(9.dp)) {
                         QuickAction(Icons.Outlined.Description, "Новая\nзаметка", onCreateNote, Modifier.weight(1f))
                         QuickAction(Icons.Outlined.Folder, "Новая\nпапка", { showFolderSheet = true }, Modifier.weight(1f))
-                        QuickAction(Icons.Outlined.AccountTree, "Граф", onOpenGraph, Modifier.weight(1f))
+                        QuickAction(Icons.Outlined.CheckCircle, "Задачи", onOpenTodo, Modifier.weight(1f))
                         QuickAction(Icons.Outlined.Link, "Связи", { linksTarget = NodeRef(NodeType.SPACE, activeSpaceId); showLinks = true }, Modifier.weight(1f))
                     }
                 }
@@ -203,7 +259,7 @@ fun NotesScreen(
             }
             if (notes.isNotEmpty()) {
                 item {
-                    SectionTitle(if (currentFolderId == null) "Недавние заметки" else "Заметки", "Все  ›")
+                    SectionTitle(if (currentFolderId == null) "Недавние заметки" else "Заметки", null)
                     Spacer(Modifier.height(12.dp))
                 }
                 items(notes, key = { "note-${it.id}" }) { note ->
@@ -255,20 +311,38 @@ private fun SectionTitle(title: String, trailing: String?) {
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun SpaceTile(name: String, emoji: String, count: Int, selected: Boolean, onClick: () -> Unit) {
+private fun SpaceTile(
+    name: String,
+    emoji: String,
+    count: Int,
+    selected: Boolean,
+    selectedForDeletion: Boolean,
+    onClick: () -> Unit,
+    onLongClick: () -> Unit
+) {
     val tileColor by androidx.compose.animation.animateColorAsState(
-        targetValue = if (selected) Color(0xFF37393C) else Color(0xFF191A1C),
+        targetValue = when {
+            selectedForDeletion -> Color(0xFF3A2527)
+            selected -> Color(0xFF37393C)
+            else -> Color(0xFF191A1C)
+        },
         animationSpec = tween(220), label = "space_tile_color"
     )
     val borderColor by androidx.compose.animation.animateColorAsState(
-        targetValue = if (selected) Color(0xFF55585C) else Color(0xFF242629),
+        targetValue = when {
+            selectedForDeletion -> Color(0xFF8A494B)
+            selected -> Color(0xFF55585C)
+            else -> Color(0xFF242629)
+        },
         animationSpec = tween(220), label = "space_tile_border"
     )
     Surface(
-        onClick = onClick,
-        modifier = Modifier.width(91.dp).height(112.dp),
+        modifier = Modifier
+            .width(91.dp)
+            .height(112.dp)
+            .combinedClickable(onClick = onClick, onLongClick = onLongClick),
         shape = RoundedCornerShape(17.dp),
         color = tileColor,
         border = BorderStroke(1.dp, borderColor)
@@ -277,13 +351,23 @@ private fun SpaceTile(name: String, emoji: String, count: Int, selected: Boolean
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(emoji, fontSize = 22.sp, modifier = Modifier.size(24.dp))
                 Spacer(Modifier.weight(1f))
-                AnimatedVisibility(visible = selected, enter = fadeIn(tween(180)), exit = fadeOut(tween(120))) {
-                    Text("•", color = Color(0xFFBFC2C5))
+                when {
+                    selectedForDeletion -> Icon(
+                        imageVector = Icons.Outlined.CheckCircle,
+                        contentDescription = "Выбрано для удаления",
+                        tint = Color(0xFFF0A0A0),
+                        modifier = Modifier.size(18.dp)
+                    )
+                    selected -> AnimatedVisibility(visible = true, enter = fadeIn(tween(180)), exit = fadeOut(tween(120))) {
+                        Text("•", color = Color(0xFFBFC2C5))
+                    }
                 }
             }
             Column {
                 Text(name, color = Color(0xFFF0F0F0), style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(if (selected) "$count заметок" else "Пространство", color = Color(0xFF96999D), style = MaterialTheme.typography.labelSmall, maxLines = 1)
+                if (selected) {
+                    Text("$count заметок", color = Color(0xFF96999D), style = MaterialTheme.typography.labelSmall, maxLines = 1)
+                }
             }
         }
     }

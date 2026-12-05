@@ -44,7 +44,11 @@ app/src/main/java/com/example/paxik/
 │   ├── Note.kt / NoteDao.kt / NoteBrief.kt
 │   ├── Folder.kt / FolderDao.kt
 │   ├── Space.kt / SpaceDao.kt
-│   └── Link.kt / LinkDao.kt
+│   ├── Link.kt / LinkDao.kt
+│   └── TodoTask.kt / TodoDao.kt
+├── notifications/                  // Optional task reminders and receivers
+│   ├── TodoReminderScheduler.kt
+│   └── TodoReminderReceivers.kt
 ├── ui/theme/                       // Dark graphite theme
 │   ├── Color.kt, Theme.kt, Type.kt
 └── ui_config/
@@ -63,7 +67,8 @@ app/src/main/java/com/example/paxik/
         ├── GraphLayout.kt          // Initial force-directed layout + runtime floating simulation
         ├── LinksViewModel.kt
         ├── LinkSheets.kt
-        ├── RichText.kt + MarkdownVisualTransformation.kt
+        ├── TodoScreen.kt + TodoViewModel.kt
+        └── RichText.kt + MarkdownVisualTransformation.kt
 ```
 
 ---
@@ -78,6 +83,7 @@ app/src/main/java/com/example/paxik/
 | **Folder**  | `id`, `name`, `parentId?`, `spaceId`            | Hierarchical (parent can be another folder or null → space root). |
 | **Note**    | `id`, `title`, `text` (markdown), `folderId?`, `spaceId`, `spans` | `spans` stores rich-text metadata. |
 | **Link**    | `id`, `fromType`, `fromId`, `toType`, `toId`    | Free links between any NodeType. Unique index on (from, to). |
+| **TodoTask** | `id`, `title`, `description`, `spaceId`, `createdAt`, `dueAt?`, `isCompleted`, `reminderEnabled` | Standalone task assigned to a Space; Todo tasks are not graph `NodeType` nodes. |
 
 **NodeType** enum: `SPACE`, `FOLDER`, `NOTE`
 
@@ -85,9 +91,10 @@ app/src/main/java/com/example/paxik/
 - Note → Folder? → Space
 - Folder → parent Folder? or Space
 - Links are completely free (any type to any type)
-- Space content is deleted manually through Room DAO transactions; `LinkDao.deleteOrphans()` removes links to deleted nodes after the transaction
+- TodoTask → Space (each task belongs to one Space)
+- Space content, including Todo tasks, is deleted manually through Room DAO transactions; `LinkDao.deleteOrphans()` removes links to deleted graph nodes after the transaction
 
-Database version: **7** (includes migration 6 → 7 adding the `emoji` column to `spaces`; legacy rows receive `📁`).
+Database version: **8** (migration 6 → 7 adds `spaces.emoji`; migration 7 → 8 creates indexed `todo_tasks`). Existing spaces and notes are preserved. Todo tasks are removed together with the contents of a deleted Space.
 
 ---
 
@@ -96,6 +103,7 @@ Database version: **7** (includes migration 6 → 7 adding the `emoji` column to
 **Routes** (NavHost in `MainActivity`):
 - `"notes"` → `NotesRoute` (main list + spaces drawer)
 - `"graph"` → `GraphScreen`
+- `"todo"` → `TodoRoute` (global task list with per-task Space assignment)
 - `"note/{id}"` → `NoteEditorScreen`
 
 **Key callbacks**:
@@ -122,6 +130,12 @@ Database version: **7** (includes migration 6 → 7 adding the `emoji` column to
 - Full-screen editor for a single note.
 - Supports markdown + custom spans (rich text).
 - Title + body.
+
+### TodoRoute + TodoScreen + TodoViewModel
+- Global task list with Active / All / Completed filters.
+- Tasks have a title, optional description, due date/time, Space assignment and optional reminder.
+- Reminder permission is requested on Android 13+ only when the user enables a reminder; alarms are inexact and restored after reboot.
+- Reminder notifications open the Todo route. Completing/deleting tasks or deleting a Space cancels their pending alarms and visible notifications.
 
 ### GraphScreen + LinksViewModel + GraphModel + GraphLayout
 **This is the most complex visual part.**
@@ -206,6 +220,7 @@ There are a few unit tests:
 - `GraphLayoutTest` (initial layout, visible ambient motion, soft repulsion, link attraction, 30-node stability, drag pinning, re-anchoring, and positions outside the initial world)
 - `RichTextTest`
 - `SpaceEmojiTest`
+- `TodoTaskTest` (optional reminder eligibility rules)
 
 Not comprehensive.
 
@@ -227,3 +242,40 @@ Not comprehensive.
 
 **End of context file.**  
 Use this as the foundation. When fixing bugs or adding features, reason about the whole system, not isolated files.
+
+
+## 12. Todo feature (added)
+
+### Files
+- `data/TodoTask.kt` — Room entity with `id`, `title`, `description`, `spaceId`, `createdAt`, nullable `dueAt`, `isCompleted`, and `reminderEnabled`.
+- `data/TodoDao.kt` — observable task list, CRUD operations, and queries for pending reminders.
+- `ui_config/notes/TodoScreen.kt` — dark graphite Todo screen, task editor, filters and deadline controls.
+- `ui_config/notes/TodoViewModel.kt` — task persistence and reminder scheduling coordination; mutations are serialized to keep Room state and scheduled alarms in sync.
+- `notifications/TodoReminderScheduler.kt` — inexact AlarmManager scheduling and notification channel.
+- `notifications/TodoReminderReceivers.kt` — reminder delivery and restoration after device boot/package replacement.
+
+### Behaviour
+- The Todo route is `todo` and is reachable from the main screen's Quick Access row. Tapping a task reminder notification opens this route, including when the app is already running.
+- Tasks can be assigned to any existing Space. The Todo list is global and shows each task's Space emoji and name.
+- Filters: Active, All, Completed. Tasks support create, edit, complete and delete; completing a task disables its reminder.
+- A task can have an optional due date/time and an optional reminder. The reminder fires at the task's due time.
+- Android 13+ notification permission is requested only when the user saves a task with reminders enabled. When permission is denied, the task is saved with reminders disabled.
+- Reminders use `AlarmManager.setAndAllowWhileIdle()`; they are inexact and may be deferred by Android during Doze/battery saving. No exact-alarm special access is requested.
+- Reminder receivers re-read the current task from Room and ignore stale alarms after edits, completion or deletion. Pending alarms are restored after boot/package replacement.
+- Disabling/completing/deleting a task removes both its pending alarm and any already displayed notification. Rescheduling a future deadline clears a previously displayed notification; restoring overdue tasks after process start keeps an already displayed notification visible.
+- Deleting a Space also deletes its Todo tasks in the same Room transaction, then cancels all corresponding alarms/notifications, including notifications for completed tasks.
+
+### Database and tests
+- Database version 8; migration 7 → 8 creates `todo_tasks` and indices for `spaceId` and `isCompleted`.
+- `TodoTaskTest` covers reminder eligibility for future, disabled, completed, missing-deadline and past-deadline tasks.
+
+
+## 13. Application branding and launcher icon
+
+- The launcher logo is the supplied white connected-node emblem on a pure black background.
+- `app/src/main/assets/branding/pax_logo.png` stores a high-resolution transparent master of the mark for future reuse.
+- `app/src/main/res/drawable-nodpi/ic_launcher_foreground.png` is the enlarged transparent foreground layer used by adaptive icons.
+- `app/src/main/res/drawable/ic_launcher_background.xml` supplies a solid black adaptive-icon background.
+- `mipmap-anydpi-v26/ic_launcher.xml` and `ic_launcher_round.xml` provide adaptive icons; the transparent logo foreground and separate monochrome alpha layer are explicit drawable resources.
+- Density-specific WebP files in `mipmap-mdpi`, `mipmap-hdpi`, `mipmap-xhdpi`, `mipmap-xxhdpi`, and `mipmap-xxxhdpi` provide enlarged legacy launcher icons (regular and round); all are generated from the same user-supplied logo source.
+- The application manifest continues to reference `@mipmap/ic_launcher` and `@mipmap/ic_launcher_round`; no navigation, database, or notification behavior is changed by the branding update.

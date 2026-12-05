@@ -20,7 +20,8 @@ fun NotesRoute(
     viewModel: NotesViewModel,
     onOpenNote: (Long) -> Unit,
     onOpenNode: (NodeRef) -> Unit,
-    onOpenGraph: () -> Unit
+    onOpenGraph: () -> Unit,
+    onOpenTodo: () -> Unit
 ) {
     val notes by viewModel.notes.collectAsState()
     val folders by viewModel.folders.collectAsState()
@@ -92,9 +93,21 @@ fun NotesRoute(
             selectedFolderIds = selectedFolders,
             spaces = spaces,
             activeSpaceId = activeSpaceId,
+            selectedSpaceIds = selectedSpaceIds,
             onSelectSpace = viewModel::selectSpace,
+            onStartSpaceSelection = { id -> selectedSpaceIds = setOf(id) },
+            onToggleSpaceSelection = { id ->
+                selectedSpaceIds = if (id in selectedSpaceIds) {
+                    selectedSpaceIds - id
+                } else {
+                    selectedSpaceIds + id
+                }
+            },
+            onCancelSpaceSelection = { selectedSpaceIds = emptySet() },
+            onDeleteSelectedSpaces = { showDeleteSelectedSpaces = true },
             onOpenMenu = { scope.launch { drawerState.open() } },
             onOpenGraph = onOpenGraph,
+            onOpenTodo = onOpenTodo,
             onOpenFolder = viewModel::openFolder,
             onCreateNote = { viewModel.createNote(onOpenNote) },
             onOpenNote = onOpenNote,
@@ -164,7 +177,7 @@ fun NotesRoute(
     spaceToDelete?.let { space ->
         ConfirmDeleteDialog(
             title = "Удалить пространство?",
-            message = "«${space.name}» будет удалено вместе со всеми папками и заметками.",
+            message = "«${space.name}» будет удалено вместе со всеми папками, заметками и задачами.",
             onConfirm = {
                 viewModel.deleteSpace(space.id)
                 spaceToDelete = null
@@ -177,7 +190,7 @@ fun NotesRoute(
         val selectedSpaces = spaces.filter { it.id in selectedSpaceIds }
         ConfirmDeleteDialog(
             title = "Удалить пространства?",
-            message = "Выбрано пространств: ${selectedSpaces.size}. Все выбранные пространства будут удалены вместе со своими папками и заметками. Это действие нельзя отменить.",
+            message = "Выбрано пространств: ${selectedSpaces.size}. Все выбранные пространства будут удалены вместе со своими папками, заметками и задачами. Это действие нельзя отменить.",
             onConfirm = {
                 viewModel.deleteSpaces(selectedSpaces.mapTo(mutableSetOf()) { it.id })
                 selectedSpaceIds = emptySet()

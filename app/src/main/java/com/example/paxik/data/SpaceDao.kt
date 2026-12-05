@@ -29,6 +29,9 @@ interface SpaceDao {
     @Query("DELETE FROM folders WHERE spaceId IN (:spaceIds)")
     suspend fun deleteFoldersInSpaces(spaceIds: List<Long>)
 
+    @Query("DELETE FROM todo_tasks WHERE spaceId IN (:spaceIds)")
+    suspend fun deleteTasksInSpaces(spaceIds: List<Long>)
+
     @Query("DELETE FROM spaces WHERE id IN (:spaceIds)")
     suspend fun deleteSpaces(spaceIds: List<Long>)
 
@@ -40,6 +43,7 @@ interface SpaceDao {
         spaceIds.distinct().chunked(500).forEach { chunk ->
             deleteNotesInSpaces(chunk)
             deleteFoldersInSpaces(chunk)
+            deleteTasksInSpaces(chunk)
             deleteSpaces(chunk)
         }
     }

@@ -64,6 +64,10 @@ import kotlinx.coroutines.withContext
 
 private const val GRAPH_NODE_DRAG_HOLD_MILLIS = 380L
 
+// In the all-spaces structure overview, ordinary notes are revealed only
+// after the user zooms in far enough to inspect the local detail.
+private const val STRUCTURE_NOTES_REVEAL_SCALE = 0.9f
+
 private data class GraphView(
     val nodes: List<GraphNode>,
     val linkEdges: List<Pair<NodeRef, NodeRef>>,
@@ -105,11 +109,26 @@ fun GraphScreen(
     val linkEdges = view.linkEdges
     val structureEdges = view.structureEdges
     val refs = remember(nodes) { nodes.map { it.ref } }
+    var scale by remember { mutableFloatStateOf(1f) }
+
+    // Keep the all-spaces structure overview readable: spaces and folders stay
+    // visible at every zoom level, while ordinary notes appear only on close-up.
+    val isStructureOverview = allSpaces && showStructure
+    val showNotesAtCurrentZoom = !isStructureOverview || scale >= STRUCTURE_NOTES_REVEAL_SCALE
+    val visibleNodes = remember(nodes, showNotesAtCurrentZoom) {
+        if (showNotesAtCurrentZoom) nodes else nodes.filter { it.ref.type != NodeType.NOTE }
+    }
+    val visibleNodeRefs = remember(visibleNodes) { visibleNodes.map { it.ref }.toSet() }
+    val visibleLinkEdges = remember(linkEdges, visibleNodeRefs) {
+        linkEdges.filter { (from, to) -> from in visibleNodeRefs && to in visibleNodeRefs }
+    }
+    val visibleStructureEdges = remember(structureEdges, visibleNodeRefs) {
+        structureEdges.filter { (from, to) -> from in visibleNodeRefs && to in visibleNodeRefs }
+    }
     val layoutEdges = remember(linkEdges, structureEdges) { linkEdges + structureEdges }
 
     val positions = remember { mutableStateMapOf<NodeRef, Offset>() }
     val anchorPositions = remember { mutableStateMapOf<NodeRef, Offset>() }
-    var scale by remember { mutableFloatStateOf(1f) }
     var offset by remember { mutableStateOf(Offset.Zero) }
     var canvasSize by remember { mutableStateOf(IntSize.Zero) }
     var layoutVersion by remember { mutableIntStateOf(0) }
@@ -161,7 +180,8 @@ fun GraphScreen(
         val world = (screen - offset) / scale
         var best: NodeRef? = null
         var bestDistance = Float.MAX_VALUE
-        for ((ref, point) in positions) {
+        for (ref in visibleNodeRefs) {
+            val point = positions[ref] ?: continue
             val distance = (point - world).getDistance()
             if (distance <= radiusOf(ref) + 14f / scale && distance < bestDistance) {
                 best = ref
@@ -297,7 +317,7 @@ fun GraphScreen(
                                     }
                                 }
                             }
-                            .pointerInput(degree) {
+                            .pointerInput(degree, visibleNodeRefs) {
                                 awaitEachGesture {
                                     val down = awaitFirstDown(requireUnconsumed = false)
                                     val pressedNode = hit(down.position)
@@ -387,7 +407,7 @@ fun GraphScreen(
                         val arrowGap = 3.dp.toPx()
                         val dash = PathEffect.dashPathEffect(floatArrayOf(10.dp.toPx(), 8.dp.toPx()))
 
-                        for ((from, to) in structureEdges) {
+                        for ((from, to) in visibleStructureEdges) {
                             val a = positions[from] ?: continue
                             val b = positions[to] ?: continue
                             drawLine(
@@ -399,7 +419,7 @@ fun GraphScreen(
                             )
                         }
 
-                        for ((from, to) in linkEdges) {
+                        for ((from, to) in visibleLinkEdges) {
                             val a = positions[from] ?: continue
                             val b = positions[to] ?: continue
                             val start = a * scale + offset
@@ -421,7 +441,7 @@ fun GraphScreen(
                             }
                         }
 
-                        for (node in nodes) {
+                        for (node in visibleNodes) {
                             val point = positions[node.ref] ?: continue
                             val center = point * scale + offset
                             val radius = radiusOf(node.ref) * scale
@@ -463,7 +483,11 @@ fun GraphScreen(
                     }
 
                     Text(
-                        text = "Тап по узлу — действия. Удерживайте 0,4 сек. и тяните, чтобы переместить.",
+                        text = if (isStructureOverview && !showNotesAtCurrentZoom) {
+                            "Приблизьте граф, чтобы увидеть заметки."
+                        } else {
+                            "Тап по узлу — действия. Удерживайте 0,4 сек. и тяните, чтобы переместить."
+                        },
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier

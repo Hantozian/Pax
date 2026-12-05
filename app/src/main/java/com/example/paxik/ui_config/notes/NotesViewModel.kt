@@ -11,6 +11,7 @@ import com.example.paxik.data.NodeType
 import com.example.paxik.data.Note
 import com.example.paxik.data.NoteBrief
 import com.example.paxik.data.Space
+import com.example.paxik.notifications.TodoReminderScheduler
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -28,6 +29,8 @@ class NotesViewModel(app: Application) : AndroidViewModel(app) {
     private val folderDao = db.folderDao()
     private val spaceDao = db.spaceDao()
     private val linkDao = db.linkDao()
+    private val todoDao = db.todoDao()
+    private val todoReminderScheduler = TodoReminderScheduler(app)
     private val spaceDeletionMutex = Mutex()
     private val prefs = app.getSharedPreferences("pax", Context.MODE_PRIVATE)
     private val started = SharingStarted.WhileSubscribed(5000)
@@ -220,7 +223,17 @@ class NotesViewModel(app: Application) : AndroidViewModel(app) {
                     selectSpace(fallbackSpaceId)
                 }
 
+                // Capture every task ID, including completed tasks that may already
+                // have a notification in the system shade.
+                val taskIdsToCancel = idsToDelete
+                    .chunked(500)
+                    .flatMap { chunk -> todoDao.getTaskIdsInSpaces(chunk) }
+
+                // Remove the rows atomically first. If the transaction fails, alarms
+                // remain intact; a receiver racing with a successful delete will
+                // re-check Room and ignore the missing task.
                 spaceDao.deleteWithContent(idsToDelete)
+                taskIdsToCancel.forEach(todoReminderScheduler::cancel)
                 linkDao.deleteOrphans()
             }
         }
